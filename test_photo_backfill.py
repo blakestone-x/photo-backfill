@@ -143,6 +143,40 @@ class PhotoBackfillCLI(unittest.TestCase):
                 self.run_cli(2, path=self.path, extra=self.csv_flags())
 
 
+    def test_pick_list_prints_suggestions_and_no_excluded_ids(self):
+        out = self.run_cli(0, extra=("--pick-list",))
+        self.assertTrue(out.startswith("<!doctype html>"))
+        self.assertIn("Targets met if completed", out)
+        self.assertIn("Projected counts are not confirmed photographs", out)
+        self.assertIn('scope="row">B1</th><td>blue, maker-mark, small</td>', out)
+        self.assertIn('scope="row">C1</th><td>clay, glazed, stamped</td>', out)
+        self.assertEqual(out.count('class="tick"'), 4)
+        for excluded in ("A1", "D0", "E0", "R0"):
+            self.assertNotIn(f">{excluded}<", out)
+        self.assertNotRegex(out, r'<(?:script|link|img|iframe|form)\b|https?://')
+        self.assertEqual(out, self.run_cli(0, path=DEMO_CSV, extra=(*self.csv_flags(), "--pick-list")))
+
+    def test_pick_list_keeps_partial_and_invalid_status_meanings(self):
+        out = self.run_cli(1, budget=1, extra=("--pick-list",))
+        self.assertIn("Targets still short", out)
+        self.assertIn('scope="row">maker-mark</th><td>0</td><td>0</td><td>1</td><td>1</td>', out)
+        self.assertEqual(out.count('class="tick"'), 2)
+        empty = self.run_cli(1, budget=0, extra=("--pick-list",))
+        self.assertIn("No helpful objects selected", empty)
+        self.assertNotIn('class="tick"', empty)
+        self.run_cli(2, path=self.path.with_name("absent.json"), extra=("--pick-list",))
+
+    def test_pick_list_only_lists_group_reasons_that_started_short(self):
+        rows = [
+            {"id": "old", "groups": ["blue"], "photo": "confirmed", "available": False},
+            {"id": "add", "groups": ["blue", "clay"], "photo": "missing", "available": True},
+        ]
+        path = self.write({"blue": 1, "clay": 1, "held": 1}, rows)
+        out = self.run_cli(1, path=path, extra=("--pick-list",))
+        self.assertIn('scope="row">add</th><td>clay</td>', out)
+        self.assertIn("1 out of reach with available objects", out)
+
+
 class IndependentOracle(unittest.TestCase):
     def test_180_small_catalogs_match_independent_bitmask_enumeration(self):
         rng = random.Random(42441)

@@ -132,12 +132,35 @@ def pick(targets, items, budget):
     return best, best_gap
 
 
-def print_plan(targets, items, selection, gap, budget):
+@dataclass(frozen=True)
+class Coverage:
+    group: str
+    target: int
+    confirmed: int
+    projected: int
+    unknown: int
+    unreachable: int
+
+    @property
+    def short(self):
+        return max(0, self.target - self.projected)
+
+
+def summarize(targets, items, selection):
     confirmed = group_count(row for row in items if row.photo == "confirmed")
     unknown = group_count(row for row in items if row.photo == "unknown")
     gains = group_count(selection)
     available = group_count(row for row in items if row.photo == "missing" and row.available)
-    held = [row for row in items if row.photo == "missing" and not row.available]
+    result = [Coverage(group, target, confirmed[group], confirmed[group] + gains[group],
+                       unknown[group], max(0, target - confirmed[group] - available[group]))
+              for group, target in sorted(targets.items())]
+    unreviewed = sum(row.photo == "unknown" for row in items)
+    held = sum(row.photo == "missing" and not row.available for row in items)
+    return result, unreviewed, held
+
+
+def print_plan(targets, items, selection, gap, budget):
+    report, unknown, held = summarize(targets, items, selection)
     ready = not gap
     print(f"{'TARGETS MET IF COMPLETED' if ready else 'TARGETS STILL SHORT'} | "
           f"{len(selection)} of {budget} object slots proposed")
@@ -146,15 +169,12 @@ def print_plan(targets, items, selection, gap, budget):
     else:
         print("No helpful objects selected.")
     print(f"Not selected as evidence or candidates: "
-          f"{sum(row.photo == 'unknown' for row in items)} unknown, {len(held)} known missing but held.")
-    for group, target in sorted(targets.items()):
-        now = confirmed[group]
-        projected = now + gains[group]
-        missing = max(0, target - projected)
-        impossible = max(0, target - now - available[group])
-        constraint = f"; {impossible} out of reach with available objects" if impossible else ""
-        print(f"{group}: {now} confirmed -> {projected} if completed; "
-              f"target {target}; short {missing}; {unknown[group]} unknown{constraint}")
+          f"{unknown} unknown, {held} known missing but held.")
+    for row in report:
+        constraint = (f"; {row.unreachable} out of reach with available objects"
+                      if row.unreachable else "")
+        print(f"{row.group}: {row.confirmed} confirmed -> {row.projected} if completed; "
+              f"target {row.target}; short {row.short}; {row.unknown} unknown{constraint}")
     return int(not ready)
 
 
@@ -175,6 +195,8 @@ def main():
                         help="catalog format (default: json)")
     parser.add_argument("--targets", type=Path, help="separate JSON group targets (required for csv)")
     parser.add_argument("--budget", type=budget_value, required=True, help="maximum objects to photograph (0-16)")
+    parser.add_argument("--pick-list", action="store_true",
+                        help="print a standalone HTML worksheet instead of the text plan")
     args = parser.parse_args()
     if args.format == "csv" and args.targets is None:
         parser.error("--format csv requires --targets")
@@ -185,6 +207,11 @@ def main():
         chosen, gap = pick(targets, items, args.budget)
     except (OSError, ValueError, RecursionError) as exc:
         parser.exit(2, f"photo-backfill: {exc}\n")
+    if args.pick_list:
+        from pick_sheet import render
+        report, unknown, held = summarize(targets, items, chosen)
+        print(render(report, chosen, args.budget, gap, unknown, held))
+        return int(bool(gap))
     return print_plan(targets, items, chosen, gap, args.budget)
 
 

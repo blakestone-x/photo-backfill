@@ -79,6 +79,25 @@ IDs are text: export `001` as `001` if the zeroes matter; the tool cannot
 restore digits already changed by a spreadsheet. UTF-8 BOM and CRLF CSV
 exports are supported. JSON remains the default when `--format` is omitted.
 
+## Print a photography pick list
+
+```sh
+python3 photo_backfill.py examples/ceramics-club.json --budget 2 --pick-list > pick-list.html
+```
+
+Open the HTML file in a browser and print it. Use the **Taken** and
+**Accepted** boxes on paper. Each suggested object's row names the groups
+that were short before planning; an object may help more than one group.
+The summary shows what would still be short after all proposed photos are
+accepted, and keeps existing counts separate from projections.
+
+Add `--pick-list` to a CSV command the same way. A partial plan still
+writes a worksheet and exits 1; an invalid input writes no worksheet
+(exit 2). Shell redirection can still create an empty file on an error.
+There are no scripts or external assets. The worksheet can contain the
+chosen IDs and group names; keep it with your local project. Marking paper
+does not update the source catalog.
+
 ## How the plan is chosen
 
 Within the limit, the tool checks every relevant candidate combination.
