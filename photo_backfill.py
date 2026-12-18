@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+import csv
 from dataclasses import dataclass
 from itertools import combinations
 import json
@@ -38,8 +39,38 @@ def identifier(value):
     return value
 
 
-def load(path):
-    catalog = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+
+
+def read_csv(path, targets_path):
+    targets = read_json(targets_path)
+    records = []
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.reader(stream, strict=True)
+        try:
+            header = next(reader, [])
+            if len(header) != 4 or set(header) != {"id", "groups", "photo", "available"}:
+                raise ValueError("CSV header must contain exactly id, groups, photo, available")
+            for values in reader:
+                if len(values) != len(header):
+                    raise ValueError(f"CSV line {reader.line_num}: expected 4 fields")
+                if len(records) == 2000:
+                    raise ValueError("CSV maximum is 2000 object rows")
+                row = dict(zip(header, values))
+                available = row["available"].lower()
+                if available not in ("true", "false"):
+                    raise ValueError(f"CSV line {reader.line_num}: available must be true or false")
+                row["available"] = available == "true"
+                row["groups"] = row["groups"].split(";")
+                records.append(row)
+        except csv.Error as exc:
+            raise ValueError(f"invalid CSV near line {reader.line_num}: {exc}") from exc
+    return {"targets": targets, "objects": records}
+
+
+def load(path, targets_path=None):
+    catalog = read_json(path) if targets_path is None else read_csv(path, targets_path)
     fields(catalog, "targets", "objects")
     targets, objects = catalog["targets"], catalog["objects"]
     if not isinstance(targets, dict) or not 1 <= len(targets) <= 10:
@@ -139,11 +170,18 @@ def budget_value(raw):
 
 def main():
     parser = argparse.ArgumentParser(prog="photo-backfill", description=__doc__, allow_abbrev=False)
-    parser.add_argument("catalog", type=Path, help="UTF-8 JSON with group targets and reviewed object rows")
+    parser.add_argument("catalog", type=Path, help="catalog file in the selected format")
+    parser.add_argument("--format", choices=("json", "csv"), default="json",
+                        help="catalog format (default: json)")
+    parser.add_argument("--targets", type=Path, help="separate JSON group targets (required for csv)")
     parser.add_argument("--budget", type=budget_value, required=True, help="maximum objects to photograph (0-16)")
     args = parser.parse_args()
+    if args.format == "csv" and args.targets is None:
+        parser.error("--format csv requires --targets")
+    if args.format == "json" and args.targets is not None:
+        parser.error("--targets is only for --format csv")
     try:
-        targets, items = load(args.catalog)
+        targets, items = load(args.catalog, args.targets)
         chosen, gap = pick(targets, items, args.budget)
     except (OSError, ValueError, RecursionError) as exc:
         parser.exit(2, f"photo-backfill: {exc}\n")

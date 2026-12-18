@@ -54,6 +54,33 @@ Write a UTF-8 JSON file with explicit minimum counts and one row per object:
   positive-budget plan, mark at most 16 objects that can help unmet targets
   as available; keep the other records so confirmed counts stay accurate.
 
+## Import reviewed rows from CSV
+
+If your catalog is already a spreadsheet, export just the four columns
+below as comma-separated UTF-8 CSV. Keep the group targets in a separate
+JSON object, for example `{"wood": 1, "painted": 1}`.
+
+```csv
+id,groups,photo,available
+sample-01,wood;painted,missing,true
+```
+
+```sh
+python3 photo_backfill.py examples/ceramics-club.csv --format csv \
+  --targets examples/ceramics-targets.json --budget 2
+```
+
+The CSV and JSON examples produce the same plan. Column names are required
+once each (order doesn't matter). Separate groups within a cell with
+semicolons. Use explicit `true` or `false` for availability; uppercase
+spreadsheet exports work too. Empty cells, numeric flags and extra columns
+are errors, not permissions. The same review states and ID rules apply.
+IDs are text: export `001` as `001` if the zeroes matter; the tool cannot
+restore digits already changed by a spreadsheet. UTF-8 BOM and CRLF CSV
+exports are supported. JSON remains the default when `--format` is omitted.
+
+## How the plan is chosen
+
 Within the limit, the tool checks every relevant candidate combination.
 It minimizes the sum of remaining group shortfalls, then the number of
 objects to pull, then the ascending IDs. One object may reduce several

@@ -1,0 +1,7 @@
+id,groups,photo,available
+A1,blue;small;clay;stamped,missing,true
+B1,blue;small;maker-mark,missing,true
+C1,clay;stamped;glazed,missing,true
+R0,blue,confirmed,true
+D0,blue;small;glazed,unknown,true
+E0,maker-mark;glazed,missing,false

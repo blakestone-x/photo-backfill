@@ -12,6 +12,8 @@ from photo_backfill import Item, pick
 
 ROOT = Path(__file__).resolve().parent
 DEMO = ROOT / "examples" / "ceramics-club.json"
+DEMO_CSV = ROOT / "examples" / "ceramics-club.csv"
+DEMO_TARGETS = ROOT / "examples" / "ceramics-targets.json"
 
 
 class PhotoBackfillCLI(unittest.TestCase):
@@ -20,8 +22,8 @@ class PhotoBackfillCLI(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "catalog.json"
 
-    def run_cli(self, code, budget=2, path=DEMO):
-        result = subprocess.run([sys.executable, ROOT / "photo_backfill.py", path, "--budget", str(budget)],
+    def run_cli(self, code, budget=2, path=DEMO, extra=()):
+        result = subprocess.run([sys.executable, ROOT / "photo_backfill.py", path, "--budget", str(budget), *extra],
                                 cwd=self.path.parent, capture_output=True, encoding="ascii",
                                 env={**os.environ, "PYTHONIOENCODING": "ascii:strict"}, timeout=10)
         self.assertEqual(result.returncode, code, result)
@@ -89,6 +91,56 @@ class PhotoBackfillCLI(unittest.TestCase):
         self.run_cli(2, budget=-1)
         self.run_cli(2, budget=17)
         self.run_cli(2, path=self.path.with_name("missing.json"))
+
+
+    def csv_flags(self, targets=DEMO_TARGETS):
+        return ("--format", "csv", "--targets", targets)
+
+    def test_csv_and_json_examples_have_identical_plans_and_shortfalls(self):
+        for budget, code in ((0, 1), (1, 1), (2, 0), (16, 0)):
+            with self.subTest(budget=budget):
+                self.assertEqual(self.run_cli(code, budget=budget, path=DEMO_CSV, extra=self.csv_flags()),
+                                 self.run_cli(code, budget=budget))
+
+    def test_spreadsheet_export_preserves_ids_and_requires_explicit_availability(self):
+        target = self.path.with_name("targets.json")
+        target.write_text('{"wood":1}', encoding="ascii")
+        table = self.path.with_name("catalog.csv")
+        table.write_bytes(
+            b"\xef\xbb\xbfavailable,groups,photo,id\r\n"
+            b'TRUE,wood,unknown,000\r\nTrue,"wood",missing,001\r\n'
+            b'FALSE,wood,missing,002\r\n'
+        )
+        out = self.run_cli(0, path=table, extra=self.csv_flags(target))
+        self.assertIn("Suggested objects: 001", out)
+        self.assertIn("1 unknown, 1 known missing but held", out)
+
+    def test_csv_requires_explicit_format_and_separate_targets(self):
+        self.run_cli(2, path=DEMO_CSV)
+        self.run_cli(2, path=DEMO_CSV, extra=("--format", "csv"))
+        self.run_cli(2, extra=("--targets", DEMO_TARGETS))
+        self.run_cli(2, path=DEMO_CSV, extra=self.csv_flags(self.path.with_name("absent.json")))
+        for target_data in ('{"wood":1,"wood":2}', '{"wood":true}', '{"targets":{"wood":1}}'):
+            self.path.write_text(target_data, encoding="ascii")
+            self.run_cli(2, path=DEMO_CSV, extra=self.csv_flags(self.path))
+
+    def test_malformed_csv_fails_without_suggestion(self):
+        header = b"id,groups,photo,available\n"
+        cases = (b"", b"id,groups,available,available\n",
+                 b"id,groups,photo\n", b"id,groups,photo,available,extra\n",
+                 *(header + row for row in (
+                     b"\n", b"A,blue,missing\n", b"A,blue,missing,true,extra\n",
+                     b"A,blue,missing,\n", b"A,blue,missing,1\n",
+                     b"A,blue,missing,yes\n", b"A,blue,missing, true\n",
+                     b'A,"blue,small",missing,true\n', b"A,blue;,missing,true\n",
+                     b"A,blue;blue,missing,true\n", b"A,blue,UNKNOWN,true\n",
+                     b'A,"broken,missing,true\n', b"\xff,blue,missing,true\n",
+                     b"A,blue,missing,true\nA,blue,missing,false\n",
+                 )))
+        for raw in cases:
+            with self.subTest(raw=raw):
+                self.path.write_bytes(raw)
+                self.run_cli(2, path=self.path, extra=self.csv_flags())
 
 
 class IndependentOracle(unittest.TestCase):
