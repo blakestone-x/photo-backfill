@@ -1,3 +1,4 @@
+from itertools import combinations
 import json
 import os
 from pathlib import Path
@@ -22,7 +23,7 @@ class PhotoBackfillCLI(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "catalog.json"
 
-    def run_cli(self, code, budget=2, path=DEMO, extra=()):
+    def run_cli(self, code, budget=2, path=DEMO, extra=(), error=None):
         result = subprocess.run([sys.executable, ROOT / "photo_backfill.py", path, "--budget", str(budget), *extra],
                                 cwd=self.path.parent, capture_output=True, encoding="ascii",
                                 env={**os.environ, "PYTHONIOENCODING": "ascii:strict"}, timeout=10)
@@ -31,6 +32,8 @@ class PhotoBackfillCLI(unittest.TestCase):
             self.assertEqual(result.stdout, "")
             self.assertIn("photo-backfill:", result.stderr)
             self.assertNotIn("Traceback", result.stderr)
+            if error is not None:
+                self.assertIn(error, result.stderr)
         else:
             self.assertEqual(result.stderr, "")
         return result.stdout
@@ -82,8 +85,7 @@ class PhotoBackfillCLI(unittest.TestCase):
                               ({"wood": 1}, [{**row, "available": 1}]),
                               ({"wood": 1}, [{**row, "groups": ["other"]}]),
                               ({"wood": 1}, [{**row, "groups": ["wood", "wood"]}]),
-                              ({"wood": 1}, [{**row, "photo": ""}]),
-                              ({"wood": 1}, [{**row, "id": str(n)} for n in range(17)])):
+                              ({"wood": 1}, [{**row, "photo": ""}])):
             with self.subTest(targets=targets, rows=len(rows)):
                 self.run_cli(2, path=self.write(targets, rows))
         self.path.write_text('{"targets":{"wood":1,"wood":2},"objects":[]}')
@@ -114,6 +116,37 @@ class PhotoBackfillCLI(unittest.TestCase):
         out = self.run_cli(0, path=table, extra=self.csv_flags(target))
         self.assertIn("Suggested objects: 001", out)
         self.assertIn("1 unknown, 1 known missing but held", out)
+
+    def test_large_reviewed_csv_needs_no_false_holds(self):
+        target = self.path.with_name("targets.json")
+        target.write_text('{"glazed":3,"wood":1}', encoding="ascii")
+        table = self.path.with_name("catalog.csv")
+        ids = [f"G{i:03}" for i in reversed(range(45))]
+        table.write_text("id,groups,photo,available\n"
+                         "old,wood,confirmed,false\n" + "".join(
+                             f"{key},{'glazed' if i % 2 else 'wood;glazed'},missing,true\n"
+                             for i, key in enumerate(ids)), encoding="ascii")
+        flags = self.csv_flags(target)
+        out = self.run_cli(0, budget=3, path=table, extra=flags)
+        self.assertIn("Suggested objects: G000, G001, G002", out)
+        self.assertIn("0 known missing but held", out)
+        self.assertIn("glazed: 0 confirmed -> 3 if completed; target 3; short 0", out)
+        self.assertNotIn("G003", out)
+        html = self.run_cli(0, budget=3, path=table, extra=(*flags, "--pick-list"))
+        self.assertIn('scope="row">G000</th><td>glazed</td>', html)
+        self.assertEqual(html.count('class="tick"'), 6)
+        self.assertIn("G044", table.read_text(encoding="ascii"))
+
+    def test_small_budget_can_use_many_distinct_coverage_patterns(self):
+        groups = list("abcdef")
+        targets = dict.fromkeys(groups, 4)
+        rows = [{"id": f"ID{i:02}", "groups": [g for j, g in enumerate(groups) if i & (1 << j)],
+                 "photo": "missing", "available": True} for i in range(1, 41)]
+        path = self.write(targets, rows)
+        out = self.run_cli(1, budget=1, path=path)
+        self.assertIn("Suggested objects: ID31", out)
+        self.run_cli(2, budget=4, path=path)
+        self.run_cli(2, budget=4, path=path, extra=("--pick-list",))
 
     def test_csv_requires_explicit_format_and_separate_targets(self):
         self.run_cli(2, path=DEMO_CSV)
@@ -203,3 +236,30 @@ class IndependentOracle(unittest.TestCase):
                     best = option
             chosen, remaining = pick(targets, items, budget)
             self.assertEqual((remaining, len(chosen), tuple(row.id for row in chosen)), best)
+
+    def test_120_larger_catalogs_match_raw_combinations(self):
+        rng = random.Random(97941)
+        groups = ("glazed", "wood", "small", "marked")
+        for trial in range(120):
+            with self.subTest(trial=trial):
+                targets = {g: rng.randint(1, 5) for g in groups}
+                previous = Item("OLD", ("wood",), "confirmed", False)
+                available = [Item(f"ID{i:02}", tuple(rng.sample(groups, rng.randint(1, 3))),
+                                  "missing", True) for i in range(18 + trial % 5)]
+                items = [previous, *available,
+                         Item("hold", groups, "missing", False),
+                         Item("unknown", groups, "unknown", True)]
+                rng.shuffle(items)
+                budget = 1 + trial % 3
+                # Score every legal raw-ID choice, without discarding equivalent
+                # or unhelpful rows, before comparing the whole objective.
+                best = min(
+                    (sum(max(0, target - (g in previous.groups)
+                             - sum(g in row.groups for row in chosen))
+                         for g, target in targets.items()),
+                     size, tuple(row.id for row in chosen))
+                    for size in range(budget + 1)
+                    for chosen in combinations(available, size)
+                )
+                chosen, gap = pick(targets, items, budget)
+                self.assertEqual((gap, len(chosen), tuple(row.id for row in chosen)), best)

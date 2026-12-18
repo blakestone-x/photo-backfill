@@ -6,11 +6,13 @@ import csv
 from dataclasses import dataclass
 from itertools import combinations
 import json
+from math import comb
 from pathlib import Path
 import re
 
 
 MAX_BATCH = 16
+MAX_COMBINATIONS = (1 << 16) - 1
 
 
 @dataclass(frozen=True)
@@ -112,14 +114,30 @@ def pick(targets, items, budget):
     need = {g: limit - confirmed[g] for g, limit in targets.items() if limit > confirmed[g]}
     if not budget or not need:
         return (), sum(need.values())
-    candidates = sorted((item for item in items if item.photo == "missing" and item.available
-                         and any(g in need for g in item.groups)), key=lambda row: row.id)
-    if len(candidates) > MAX_BATCH:
-        raise ValueError(f"more than {MAX_BATCH} eligible objects can help; narrow the available batch")
+    eligible = sorted((row for row in items if row.photo == "missing" and row.available),
+                      key=lambda row: row.id)
+    candidates = []
+    copies = Counter()
+    for row in eligible:
+        signature = frozenset(group for group in row.groups if group in need)
+        if not signature:
+            continue
+        # Beyond the largest deficit, extra copies cannot improve any group
+        # in the signature. Earlier IDs win ties among interchangeable rows.
+        if copies[signature] < min(budget, max(need[group] for group in signature)):
+            candidates.append(row)
+            copies[signature] += 1
+
+    max_size = min(budget, len(candidates))
+    combinations_bound = sum(comb(len(candidates), size) for size in range(1, max_size + 1))
+    if combinations_bound > MAX_COMBINATIONS:
+        raise ValueError(f"exact-search limit: {len(candidates)} relevant candidates at budget {budget}; "
+                         f"{combinations_bound:,} possible plans exceed the {MAX_COMBINATIONS:,} limit. "
+                         "Try a smaller budget; no plan was computed")
     best, best_gap = (), sum(need.values())
     # Sizes and IDs are already traversed in tie-break order. Once all
     # targets are met, a later choice cannot improve the objective.
-    for size in range(1, min(budget, len(candidates)) + 1):
+    for size in range(1, max_size + 1):
         if best_gap == 0:
             break
         for selection in combinations(candidates, size):

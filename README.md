@@ -51,8 +51,8 @@ Write a UTF-8 JSON file with explicit minimum counts and one row per object:
   with a letter or digit and use up to 32 characters. Every object ID must
   be unique and every group on a row must have a target.
 - **Budget:** 0 to 16 objects (not minutes, cost, or shots). Before running a
-  positive-budget plan, mark at most 16 objects that can help unmet targets
-  as available; keep the other records so confirmed counts stay accurate.
+  positive-budget plan, keep availability factual; you can start with a low
+  budget even if many objects are available.
 
 ## Import reviewed rows from CSV
 
@@ -100,6 +100,18 @@ does not update the source catalog.
 
 ## How the plan is chosen
 
+Objects that help exactly the same remaining groups are equivalent for
+planning. The tool keeps enough of the earliest IDs for each such group
+combination to meet its largest deficit or fill the budget, whichever is
+smaller. This does not change availability or confirmed counts. For example,
+with one group short by two photos and 40 available objects in that group,
+a budget of two still produces a plan.
+
+The search only runs if at most 65,535 non-empty combinations remain to
+check at the requested budget. If there are more, no plan is produced: try a
+smaller budget without changing which objects are actually available. This
+limit does not mean that the targets are impossible.
+
 Within the limit, the tool checks every relevant candidate combination.
 It minimizes the sum of remaining group shortfalls, then the number of
 objects to pull, then the ascending IDs. One object may reduce several
@@ -115,7 +127,7 @@ Other gaps may be due to the budget or overlapping targets.
 | --- | --- |
 | 0 | All targets would be met if the proposed work is completed. |
 | 1 | Some targets stay short; the best partial plan is shown. |
-| 2 | Invalid input or too many active candidates; no plan. |
+| 2 | Invalid input or exact-search limit exceeded; no plan. |
 
 No photos are opened, compared, taken, or published. Fixtures are fictional.
 
