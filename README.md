@@ -1,0 +1,82 @@
+# Photo Backfill
+
+Pick a small catalog photography batch without making a separate list for
+every group. An object can belong to several groups, so one photo can help
+meet more than one target. This is a planning tool for already reviewed
+objects, not an image checker or an assessment of what matters most.
+
+## Try the ceramics club
+
+Python 3.10+; no packages, accounts, or network. From the project folder:
+
+```sh
+python3 photo_backfill.py examples/ceramics-club.json --budget 2
+```
+
+```text
+TARGETS MET IF COMPLETED | 2 of 2 object slots proposed
+Suggested objects: B1, C1
+Not selected as evidence or candidates: 1 unknown, 1 known missing but held.
+```
+
+The made-up object A1 helps four groups, more than either B1 or C1 alone.
+But if it takes the first slot, the last slot cannot close both the
+maker-mark and glazed targets. B1 and C1 together reach all six targets.
+Try `--budget 1`: the tool shows the best partial plan and exactly which
+targets stay short.
+
+## Use your own reviewed rows
+
+Write a UTF-8 JSON file with explicit minimum counts and one row per object:
+
+```json
+{
+  "targets": {"wood": 1, "painted": 1},
+  "objects": [
+    {"id": "sample-01", "groups": ["wood", "painted"], "photo": "missing", "available": true}
+  ]
+}
+```
+
+- **Targets:** each minimum is a confirmed count of distinct objects with
+  an acceptable reference photo, not a number of files or a percent.
+  Include 1 to 10 groups and 1 to 2000 in-scope object records.
+- **Photo:** use `confirmed` for a reference already reviewed and accepted,
+  `missing` for a known gap, or `unknown` if no one has checked. Unknown is
+  neither missing work nor confirmed coverage.
+- **Available:** mark `true` only for objects staff have cleared and can
+  handle in this session. The plan only proposes known missing, available
+  objects. It never grants access, determines rights, or assigns work.
+- **IDs and groups:** use ASCII letters, digits, hyphens or underscores; start
+  with a letter or digit and use up to 32 characters. Every object ID must
+  be unique and every group on a row must have a target.
+- **Budget:** 0 to 16 objects (not minutes, cost, or shots). Before running a
+  positive-budget plan, mark at most 16 objects that can help unmet targets
+  as available; keep the other records so confirmed counts stay accurate.
+
+Within the limit, the tool checks every relevant candidate combination.
+It minimizes the sum of remaining group shortfalls, then the number of
+objects to pull, then the ascending IDs. One object may reduce several
+shortfalls. These are explicit, equally weighted goals; the tool does not
+advise on curatorial significance or whether goals are fair.
+
+Projected counts only become real after the photos are taken, accepted, and
+marked confirmed. The output flags the part of a remaining target that
+can't be reached even if every available object in that group is shot.
+Other gaps may be due to the budget or overlapping targets.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | All targets would be met if the proposed work is completed. |
+| 1 | Some targets stay short; the best partial plan is shown. |
+| 2 | Invalid input or too many active candidates; no plan. |
+
+No photos are opened, compared, taken, or published. Fixtures are fictional.
+
+## Tests
+
+```sh
+python3 -m unittest -v
+```
+
+MIT licensed.

@@ -1,0 +1,11 @@
+{
+  "targets": {"blue": 2, "small": 1, "clay": 1, "stamped": 1, "maker-mark": 1, "glazed": 1},
+  "objects": [
+    {"id": "A1", "groups": ["blue", "small", "clay", "stamped"], "photo": "missing", "available": true},
+    {"id": "B1", "groups": ["blue", "small", "maker-mark"], "photo": "missing", "available": true},
+    {"id": "C1", "groups": ["clay", "stamped", "glazed"], "photo": "missing", "available": true},
+    {"id": "R0", "groups": ["blue"], "photo": "confirmed", "available": true},
+    {"id": "D0", "groups": ["blue", "small", "glazed"], "photo": "unknown", "available": true},
+    {"id": "E0", "groups": ["maker-mark", "glazed"], "photo": "missing", "available": false}
+  ]
+}
